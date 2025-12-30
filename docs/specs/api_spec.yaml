@@ -1,0 +1,826 @@
+openapi: 3.0.3
+info:
+  title: Pharma AI API
+  description: |
+    Enterprise pharmaceutical quality monitoring and counterfeit detection API.
+    
+    ## Authentication
+    All endpoints require Bearer token authentication unless otherwise specified.
+    
+    ## Rate Limiting
+    - Standard tier: 100 requests/minute
+    - Enterprise tier: 1000 requests/minute
+  version: 1.0.0
+  contact:
+    name: Pharma AI Support
+    email: support@pharma-ai.com
+
+servers:
+  - url: https://api.pharma-ai.com/v1
+    description: Production
+  - url: https://staging-api.pharma-ai.com/v1
+    description: Staging
+  - url: http://localhost:8000/v1
+    description: Development
+
+tags:
+  - name: Authentication
+    description: User authentication endpoints
+  - name: Detection
+    description: Counterfeit detection and image analysis
+  - name: Batches
+    description: Batch quality management
+  - name: Reports
+    description: Compliance reporting
+
+security:
+  - bearerAuth: []
+
+paths:
+  # Authentication
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: User login
+      description: Authenticate user and receive access tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current user
+      responses:
+        '200':
+          description: Current user info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  # Detection
+  /detection/classify:
+    post:
+      tags: [Detection]
+      summary: Classify pharmaceutical image
+      description: |
+        Upload an image of pharmaceutical packaging or product for counterfeit detection.
+        
+        Supported formats: JPEG, PNG, TIFF
+        Max file size: 10MB
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Image file to classify
+                product_id:
+                  type: string
+                  format: uuid
+                  description: Optional product ID for context
+      responses:
+        '200':
+          description: Classification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetectionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /detection/batch:
+    post:
+      tags: [Detection]
+      summary: Submit batch classification job
+      description: Submit multiple images for asynchronous processing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [images]
+              properties:
+                images:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        format: uri
+                      base64:
+                        type: string
+                callback_url:
+                  type: string
+                  format: uri
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchJob'
+
+  /detection/job/{job_id}:
+    get:
+      tags: [Detection]
+      summary: Get batch job status
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Job status and results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchJobStatus'
+
+  /detection/results:
+    get:
+      tags: [Detection]
+      summary: List detection results
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - name: classification
+          in: query
+          schema:
+            type: string
+            enum: [authentic, counterfeit, damaged, unknown]
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to_date
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: List of detection results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DetectionResult'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+
+  # Batches
+  /batches:
+    get:
+      tags: [Batches]
+      summary: List batches
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, processing, approved, rejected, quarantine]
+        - name: product_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of batches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Batch'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+
+    post:
+      tags: [Batches]
+      summary: Create batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchCreate'
+      responses:
+        '201':
+          description: Batch created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+
+  /batches/{batch_id}:
+    get:
+      tags: [Batches]
+      summary: Get batch details
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Batch details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDetail'
+
+    put:
+      tags: [Batches]
+      summary: Update batch
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUpdate'
+      responses:
+        '200':
+          description: Batch updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+
+  /batches/{batch_id}/metrics:
+    get:
+      tags: [Batches]
+      summary: Get batch quality metrics
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Batch metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batch_id:
+                    type: string
+                    format: uuid
+                  metrics:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QualityMetric'
+                  quality_score:
+                    type: number
+                    minimum: 0
+                    maximum: 100
+                  anomalies:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Anomaly'
+
+  /batches/{batch_id}/analyze:
+    post:
+      tags: [Batches]
+      summary: Run quality analysis
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                algorithms:
+                  type: array
+                  items:
+                    type: string
+                    enum: [isolation_forest, lof, dbscan, z_score]
+      responses:
+        '202':
+          description: Analysis started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+
+  # Reports
+  /reports:
+    get:
+      tags: [Reports]
+      summary: List reports
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [compliance, quality, detection, audit]
+      responses:
+        '200':
+          description: List of reports
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Report'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+
+    post:
+      tags: [Reports]
+      summary: Generate report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, from_date, to_date]
+              properties:
+                type:
+                  type: string
+                  enum: [compliance, quality, detection, audit]
+                from_date:
+                  type: string
+                  format: date
+                to_date:
+                  type: string
+                  format: date
+                format:
+                  type: string
+                  enum: [pdf, csv, json]
+                  default: pdf
+      responses:
+        '202':
+          description: Report generation started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+
+  /reports/{report_id}:
+    get:
+      tags: [Reports]
+      summary: Get report
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Report details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+
+  /reports/{report_id}/download:
+    get:
+      tags: [Reports]
+      summary: Download report file
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Report file
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: object
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        default: 1
+        minimum: 1
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    AuthTokens:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+        token_type:
+          type: string
+          default: Bearer
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        role:
+          type: string
+          enum: [viewer, operator, analyst, admin, super_admin]
+        organization_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    DetectionResult:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        image_url:
+          type: string
+          format: uri
+        classification:
+          type: string
+          enum: [authentic, counterfeit, damaged, unknown]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        details:
+          type: object
+          properties:
+            all_predictions:
+              type: object
+              additionalProperties:
+                type: number
+            features_detected:
+              type: array
+              items:
+                type: string
+            anomalies:
+              type: array
+              items:
+                type: string
+        processed_at:
+          type: string
+          format: date-time
+
+    BatchJob:
+      type: object
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, processing, completed, failed]
+        total_images:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+
+    BatchJobStatus:
+      allOf:
+        - $ref: '#/components/schemas/BatchJob'
+        - type: object
+          properties:
+            processed:
+              type: integer
+            results:
+              type: array
+              items:
+                $ref: '#/components/schemas/DetectionResult'
+            completed_at:
+              type: string
+              format: date-time
+
+    Batch:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        batch_number:
+          type: string
+        product_id:
+          type: string
+          format: uuid
+        manufacturing_date:
+          type: string
+          format: date
+        expiry_date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [pending, processing, approved, rejected, quarantine]
+        quality_score:
+          type: number
+          minimum: 0
+          maximum: 100
+        created_at:
+          type: string
+          format: date-time
+
+    BatchDetail:
+      allOf:
+        - $ref: '#/components/schemas/Batch'
+        - type: object
+          properties:
+            product:
+              $ref: '#/components/schemas/Product'
+            metrics:
+              type: array
+              items:
+                $ref: '#/components/schemas/QualityMetric'
+            detection_results:
+              type: array
+              items:
+                $ref: '#/components/schemas/DetectionResult'
+
+    BatchCreate:
+      type: object
+      required: [batch_number, product_id, manufacturing_date, expiry_date]
+      properties:
+        batch_number:
+          type: string
+        product_id:
+          type: string
+          format: uuid
+        manufacturing_date:
+          type: string
+          format: date
+        expiry_date:
+          type: string
+          format: date
+        initial_metrics:
+          type: object
+
+    BatchUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending, processing, approved, rejected, quarantine]
+        notes:
+          type: string
+
+    Product:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sku:
+          type: string
+        category:
+          type: string
+
+    QualityMetric:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        metric_name:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+        threshold_min:
+          type: number
+        threshold_max:
+          type: number
+        is_anomaly:
+          type: boolean
+        recorded_at:
+          type: string
+          format: date-time
+
+    Anomaly:
+      type: object
+      properties:
+        metric_name:
+          type: string
+        value:
+          type: number
+        expected_range:
+          type: string
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        detected_at:
+          type: string
+          format: date-time
+
+    Report:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [compliance, quality, detection, audit]
+        title:
+          type: string
+        status:
+          type: string
+          enum: [pending, generating, completed, failed]
+        format:
+          type: string
+          enum: [pdf, csv, json]
+        from_date:
+          type: string
+          format: date
+        to_date:
+          type: string
+          format: date
+        file_url:
+          type: string
+          format: uri
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        pages:
+          type: integer
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
